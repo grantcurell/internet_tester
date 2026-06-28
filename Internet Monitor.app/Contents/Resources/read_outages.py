@@ -23,6 +23,28 @@ def parse_log(path: Path) -> list[dict]:
     return events
 
 
+def collect_events(log_dir: Path) -> list[dict]:
+    """Load events from the master log and any daily rotated logs."""
+    paths: list[Path] = []
+    master = log_dir / "internet_monitor.log"
+    if master.exists():
+        paths.append(master)
+    paths.extend(sorted(log_dir.glob("internet_monitor_*.log")))
+
+    seen_keys: set[str] = set()
+    events: list[dict] = []
+    for path in paths:
+        for ev in parse_log(path):
+            key = f"{ev.get('ts')}|{ev.get('event')}|{ev.get('session_id')}"
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            events.append(ev)
+
+    events.sort(key=lambda ev: ev.get("ts") or "")
+    return events
+
+
 def _format_duration(seconds: float | int | None) -> str:
     if seconds is None:
         return "unknown"

@@ -17,7 +17,7 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from internet_monitor import DEFAULT_LOG_DIR, run_probe_cycle  # noqa: E402
-from read_outages import format_report, format_report_plain, parse_log  # noqa: E402
+from read_outages import collect_events, format_report, format_report_plain, parse_log  # noqa: E402
 
 LOG_DIR = DEFAULT_LOG_DIR
 MASTER_LOG = LOG_DIR / "internet_monitor.log"
@@ -335,9 +335,9 @@ class InternetMonitorGUI:
         self.feed.configure(state="disabled")
 
     def _outage_count(self) -> int:
-        if not MASTER_LOG.exists():
+        if not LOG_DIR.exists():
             return 0
-        return sum(1 for ev in parse_log(MASTER_LOG) if ev.get("event") == "OUTAGE_START")
+        return sum(1 for ev in collect_events(LOG_DIR) if ev.get("event") == "OUTAGE_START")
 
     def _refresh_status_display(self) -> None:
         running = monitor_is_running()
@@ -510,20 +510,25 @@ class InternetMonitorGUI:
         subprocess.run(["open", str(LOG_DIR)], check=False)
 
     def _show_report(self) -> None:
-        if not MASTER_LOG.exists():
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        events = collect_events(LOG_DIR)
+        if not events:
             messagebox.showinfo(
                 "No logs yet",
                 "No outage logs yet.\n\nStart monitoring first, then check back after any internet problems.",
             )
             return
-        events = parse_log(MASTER_LOG)
+
         plain = format_report_plain(events)
         technical = format_report(events)
+        report_body = plain + "\n\n--- Technical details ---\n\n" + technical
 
         win = tk.Toplevel(self.root)
         win.title("Outage Report — for Spectrum / your ISP")
         win.geometry("680x520")
         win.minsize(520, 400)
+        win.configure(bg="#f5f5f7")
+        win.transient(self.root)
 
         tk.Label(
             win,
@@ -533,20 +538,37 @@ class InternetMonitorGUI:
             justify="left",
             padx=16,
             pady=12,
+            bg="#f5f5f7",
+            fg="#1d1d1f",
         ).pack(anchor="w")
 
-        text = scrolledtext.ScrolledText(win, font=("Menlo", 12), wrap="word")
+        text = scrolledtext.ScrolledText(
+            win,
+            font=("Menlo", 12),
+            wrap="word",
+            bg="white",
+            fg="#1d1d1f",
+            insertbackground="#1d1d1f",
+            selectbackground="#cce4ff",
+            relief="flat",
+            borderwidth=1,
+        )
         text.pack(fill="both", expand=True, padx=16, pady=(0, 8))
-        text.insert("1.0", plain + "\n\n--- Technical details ---\n\n" + technical)
+        text.insert("1.0", report_body)
+        text.configure(state="disabled")
+        text.see("1.0")
 
         def copy_all() -> None:
             self.root.clipboard_clear()
-            self.root.clipboard_append(text.get("1.0", "end"))
+            self.root.clipboard_append(report_body)
             messagebox.showinfo("Copied", "Report copied to clipboard. Paste it into an email to Spectrum.")
 
         tk.Button(win, text="Copy to Clipboard", font=("Helvetica", 13), command=copy_all, padx=16, pady=8).pack(
             pady=(0, 16)
         )
+
+        win.lift()
+        win.focus_force()
 
     def _on_close(self) -> None:
         if monitor_is_running():
