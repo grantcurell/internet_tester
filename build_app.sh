@@ -55,9 +55,14 @@ LAUNCHER
 
 chmod +x "$APP/Contents/MacOS/InternetMonitor"
 
-# Ad-hoc sign so macOS will launch the app bundle.
+# Ad-hoc sign so macOS will launch the app bundle after the user approves it once.
 if command -v codesign >/dev/null 2>&1; then
-  codesign -s - --force --deep "$APP" 2>/dev/null || true
+  codesign --force --deep --sign - "$APP"
+  codesign --verify --deep --strict "$APP" 2>/dev/null || true
 fi
 
+# Downloaded copies get quarantine; strip it after every build.
+xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
 echo "Built Internet Monitor.app"
+echo "First launch on this Mac: Right-click the app → Open → Open (one time only)."
