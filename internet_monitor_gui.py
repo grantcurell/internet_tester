@@ -36,6 +36,13 @@ COLOR_OUTAGE_FG = "#721c24"
 COLOR_IDLE_BG = "#e9ecef"
 COLOR_IDLE_FG = "#495057"
 COLOR_ACCENT = "#0066cc"
+REPORT_FILE = LOG_DIR / "outage_report.txt"
+
+
+def _write_report_file(body: str) -> Path:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    REPORT_FILE.write_text(body, encoding="utf-8")
+    return REPORT_FILE
 
 
 def pid_alive(pid_path: Path) -> bool:
@@ -265,7 +272,7 @@ class InternetMonitorGUI:
         ).pack(side="left", padx=(0, 8))
         tk.Button(
             tools,
-            text="📋  View Outage Report",
+            text="📋  Open Outage Report",
             font=("Helvetica", 13),
             command=self._show_report,
             padx=12,
@@ -522,53 +529,14 @@ class InternetMonitorGUI:
         plain = format_report_plain(events)
         technical = format_report(events)
         report_body = plain + "\n\n--- Technical details ---\n\n" + technical
+        report_path = _write_report_file(report_body)
 
-        win = tk.Toplevel(self.root)
-        win.title("Outage Report — for Spectrum / your ISP")
-        win.geometry("680x520")
-        win.minsize(520, 400)
-        win.configure(bg="#f5f5f7")
-        win.transient(self.root)
-
-        tk.Label(
-            win,
-            text="Copy this and send it to Spectrum as proof of outages.",
-            font=("Helvetica", 13),
-            wraplength=620,
-            justify="left",
-            padx=16,
-            pady=12,
-            bg="#f5f5f7",
-            fg="#1d1d1f",
-        ).pack(anchor="w")
-
-        text = scrolledtext.ScrolledText(
-            win,
-            font=("Menlo", 12),
-            wrap="word",
-            bg="white",
-            fg="#1d1d1f",
-            insertbackground="#1d1d1f",
-            selectbackground="#cce4ff",
-            relief="flat",
-            borderwidth=1,
-        )
-        text.pack(fill="both", expand=True, padx=16, pady=(0, 8))
-        text.insert("1.0", report_body)
-        text.configure(state="disabled")
-        text.see("1.0")
-
-        def copy_all() -> None:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(report_body)
-            messagebox.showinfo("Copied", "Report copied to clipboard. Paste it into an email to Spectrum.")
-
-        tk.Button(win, text="Copy to Clipboard", font=("Helvetica", 13), command=copy_all, padx=16, pady=8).pack(
-            pady=(0, 16)
-        )
-
-        win.lift()
-        win.focus_force()
+        result = subprocess.run(["open", "-a", "TextEdit", str(report_path)], check=False)
+        if result.returncode != 0:
+            messagebox.showerror(
+                "Could not open TextEdit",
+                f"The report was saved here:\n{report_path}",
+            )
 
     def _on_close(self) -> None:
         if monitor_is_running():
