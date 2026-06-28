@@ -5,7 +5,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MARKER="$SCRIPT_DIR/.python_bin"
+MARKER="${HOME}/InternetTester/.python_bin"
 REQUIREMENTS="$SCRIPT_DIR/requirements.txt"
 SETUP_LOG="${HOME}/InternetTester/logs/setup.log"
 MODE="gui"  # gui = needs tkinter; monitor = stdlib only

@@ -1,7 +1,29 @@
 #!/bin/bash
-APP_BUNDLE="$(cd "$(dirname "$0")/../.." && pwd)"
-PROJECT_DIR="$(dirname "$APP_BUNDLE")"
-cd "$PROJECT_DIR" || exit 1
+LOG="$HOME/InternetTester/logs/gui_launch.log"
+mkdir -p "$(dirname "$LOG")"
 
-PYTHON="$("$PROJECT_DIR/ensure_environment.sh" --gui)" || exit 1
-exec "$PYTHON" "$PROJECT_DIR/internet_monitor_gui.py"
+APP_BUNDLE="$(cd "$(dirname "$0")/../.." && pwd)"
+RES="$APP_BUNDLE/Contents/Resources"
+GUI="$RES/internet_monitor_gui.py"
+
+{
+  echo "=== launch $(date) ==="
+  echo "RES=$RES"
+} >> "$LOG"
+
+if [[ ! -f "$GUI" ]]; then
+  osascript -e 'display alert "Internet Monitor is broken" message "Missing files inside the app. Re-download from GitHub or run build_app.sh." as critical' 2>/dev/null || true
+  exit 1
+fi
+
+cd "$RES" || exit 1
+
+PYTHON=$("$RES/ensure_environment.sh" --gui 2>>"$LOG")
+RC=$?
+if [[ $RC -ne 0 || -z "$PYTHON" ]]; then
+  osascript -e 'display alert "Internet Monitor setup failed" message "See ~/InternetTester/logs/gui_launch.log and setup.log for details." as critical' 2>/dev/null || true
+  exit 1
+fi
+
+echo "Using $PYTHON" >> "$LOG"
+exec "$PYTHON" "$GUI" 2>>"$LOG"

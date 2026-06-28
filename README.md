@@ -36,6 +36,10 @@ The app is **`Internet Monitor.app`** — it lives in the **same folder as this 
 
 1. **Double-click** **`Internet Monitor.app`** (see [Where is the app?](#where-is-the-app) above if you can't find it).
 
+   **Nothing happens when you double-click?** Try these in order:
+   - **Right-click** `Internet Monitor.app` → **Open** → click **Open** (required the first time after downloading from the internet)
+   - Or double-click **`Open Internet Monitor.command`** instead (same folder — Terminal will flash briefly, then the app window opens)
+
 2. If macOS says *"Internet Monitor can't be opened because it is from an unidentified developer"*:
    - Open **System Settings** (or System Preferences)
    - Go to **Privacy & Security**
@@ -149,6 +153,13 @@ The report lists each outage in plain English:
 - Then double-click **Internet Monitor.app** again.
 - Details are in **~/InternetTester/logs/setup.log** if someone technical is helping you.
 
+### "Nothing happens" when I double-click
+
+- **Right-click** `Internet Monitor.app` → **Open** → **Open** (most common fix after downloading from GitHub)
+- Or use **`Open Internet Monitor.command`** in the same folder instead
+- Make sure you downloaded the **whole folder**, not just individual files
+- Check **~/InternetTester/logs/gui_launch.log** if someone technical is helping
+
 ### "The app won't open" or opens then closes immediately
 
 - Right-click **Internet Monitor.app** → **Open** → **Open** again (this bypasses the security warning once).
@@ -182,7 +193,8 @@ The report lists each outage in plain English:
 
 | Name | You need to touch it? |
 |------|------------------------|
-| **Internet Monitor.app** | ✅ **Yes — this is the app. Double-click this.** |
+| **Internet Monitor.app** | ✅ **Yes — double-click this to open the app** |
+| **Open Internet Monitor.command** | ✅ **Use this if the .app does nothing** |
 | README.md | Optional — this guide |
 | Everything else | ❌ No — the app uses these automatically |
 
