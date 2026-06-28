@@ -1,3 +1,5 @@
+**WELCOME TO GRANT'S SUPER AWESOME INTERNET MONITOR. IT IS AWESOME**
+
 # Internet Outage Monitor — Easy Guide
 
 **Does your internet keep cutting out?** This little app watches your internet 24/7, makes a **loud noise** when it drops, and saves **proof with exact dates and times** — so you can show Spectrum (or any ISP) that the problem is real.
