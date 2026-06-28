@@ -1,0 +1,7 @@
+# Internet Outage Monitor — Python dependencies
+#
+# The monitor uses only the Python standard library. This file exists so
+# future add-ons can be installed automatically on first launch.
+#
+# If packages are added here later, ensure_environment.sh will install them
+# with: python -m pip install --user -r requirements.txt
