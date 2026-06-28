@@ -19,6 +19,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,8 +30,9 @@ from typing import Any
 # ---------------------------------------------------------------------------
 
 DEFAULT_LOG_DIR = Path.home() / "InternetTester" / "logs"
-DEFAULT_INTERVAL = 5.0  # seconds between probe cycles
-DEFAULT_FAILURE_THRESHOLD = 2  # consecutive failed cycles before OUTAGE_START
+DEFAULT_INTERVAL = 3.0  # seconds between probe cycles
+DEFAULT_PROBE_TIMEOUT = 2.0  # per-probe timeout (parallel — whole cycle ~= this)
+DEFAULT_FAILURE_THRESHOLD = 1  # one dead cycle = outage (cycles complete in ~2s)
 DEFAULT_RECOVERY_THRESHOLD = 1  # consecutive successful cycles before OUTAGE_END
 
 # Multiple independent targets — outage requires ALL probes to fail.
@@ -164,9 +166,13 @@ def _run(cmd: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
 def probe_ping(host: str, timeout: float) -> ProbeResult:
     name = f"ping:{host}"
     start = time.perf_counter()
+    wait_ms = int(max(500, timeout * 1000))
     try:
-        # -c 1 single packet; macOS ping exits 0 on reply
-        result = _run(["ping", "-c", "1", "-W", str(int(max(1, timeout * 1000))), host], timeout + 1)
+        # -c 1 single packet; macOS -W is wait time in milliseconds
+        result = _run(
+            ["ping", "-c", "1", "-W", str(wait_ms), host],
+            timeout + 0.5,
+        )
         elapsed_ms = (time.perf_counter() - start) * 1000
         if result.returncode == 0:
             return ProbeResult(name, True, "reply received", round(elapsed_ms, 2))
@@ -216,14 +222,26 @@ def probe_http(url: str, timeout: float) -> ProbeResult:
 
 
 def run_probe_cycle(timeout: float) -> CycleResult:
+    """Run all probes in parallel so a dead network completes in ~timeout seconds."""
     ts = datetime.now().astimezone()
-    probes: list[ProbeResult] = []
-    for host in PING_HOSTS:
-        probes.append(probe_ping(host, timeout))
-    for host in DNS_HOSTS:
-        probes.append(probe_dns(host, timeout))
-    for url in HTTP_URLS:
-        probes.append(probe_http(url, timeout))
+    jobs: list[tuple[str, Any]] = []
+
+    with ThreadPoolExecutor(max_workers=9) as pool:
+        for host in PING_HOSTS:
+            jobs.append(("ping", host, pool.submit(probe_ping, host, timeout)))
+        for host in DNS_HOSTS:
+            jobs.append(("dns", host, pool.submit(probe_dns, host, timeout)))
+        for url in HTTP_URLS:
+            jobs.append(("http", url, pool.submit(probe_http, url, timeout)))
+
+        probes: list[ProbeResult] = []
+        for kind, target, future in jobs:
+            try:
+                probes.append(future.result(timeout=timeout + 1))
+            except Exception as exc:  # noqa: BLE001
+                label = f"{kind}:{target}"
+                probes.append(ProbeResult(label, False, f"error: {exc}"))
+
     return CycleResult(timestamp=ts, probes=probes)
 
 
@@ -461,8 +479,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=4.0,
-        help="Per-probe timeout in seconds (default: 4.0)",
+        default=DEFAULT_PROBE_TIMEOUT,
+        help=f"Per-probe timeout in seconds (default: {DEFAULT_PROBE_TIMEOUT})",
     )
     parser.add_argument(
         "--failure-threshold",
