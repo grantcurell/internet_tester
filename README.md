@@ -14,23 +14,36 @@ No coding. No Terminal commands required. Just double-click and press **Start**.
 
 ---
 
+## Where is the app?
+
+The app is **`Internet Monitor.app`** — it lives in the **same folder as this README**, at the top level of the project.
+
+**If you're browsing on GitHub:** you'll see a folder named `Internet Monitor.app` (GitHub shows it as a folder, not a Mac app icon). That's normal. You need to **download the whole project to your Mac first**:
+
+1. On [github.com/grantcurell/internet_tester](https://github.com/grantcurell/internet_tester), click the green **Code** button
+2. Click **Download ZIP**
+3. Unzip the file (double-click it)
+4. Open the unzipped folder in **Finder**
+5. You should see **`Internet Monitor.app`** with a normal Mac application icon — double-click that
+
+**If you already have the folder on your Mac:** open it in Finder. `Internet Monitor.app` sits right next to `README.md`, `internet_monitor.py`, and the other files.
+
+---
+
 ## Step 1: Open the app
 
-**First time only:** The app sets itself up automatically (finds Python, installs anything missing). This takes a few seconds. If Homebrew is installed and GUI support is missing, it may install that for you — you might be asked for your Mac password.
+**First time only:** The app sets itself up automatically (finds Python, installs anything missing). This takes a few seconds.
 
-1. Find the folder called **`Internet Tester`** (wherever you saved it — Desktop, Downloads, etc.).
-2. **Double-click** the icon named **`Internet Monitor.app`**.
+1. **Double-click** **`Internet Monitor.app`** (see [Where is the app?](#where-is-the-app) above if you can't find it).
 
-   ![Look for Internet Monitor.app in the folder]
-
-3. If macOS says *"Internet Monitor can't be opened because it is from an unidentified developer"*:
+2. If macOS says *"Internet Monitor can't be opened because it is from an unidentified developer"*:
    - Open **System Settings** (or System Preferences)
    - Go to **Privacy & Security**
    - Scroll down — you should see a message about **Internet Monitor** being blocked
    - Click **Open Anyway**
    - Try double-clicking the app again
 
-4. A window should open that says **"Internet Outage Monitor"** at the top.
+3. A window should open that says **"Internet Outage Monitor"** at the top.
 
 **That's it — you're in the app.**
 
