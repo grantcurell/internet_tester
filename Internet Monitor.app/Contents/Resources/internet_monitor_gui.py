@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, ttk
@@ -120,6 +121,7 @@ class InternetMonitorGUI:
 
         self._log_offset = 0
         self._seen_events: set[str] = set()
+        self._start_in_progress = False
         self._building_ui()
         self._refresh_all()
 
@@ -400,11 +402,13 @@ class InternetMonitorGUI:
         self.root.after(2000, self._poll)
 
     def _run_script(self, script: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        # Do not capture output — piped stdout makes bash wait forever on our
+        # background supervisor loop inside start_monitor.sh.
         return subprocess.run(
             ["/bin/bash", str(script), *args],
             cwd=str(PROJECT_DIR),
-            capture_output=True,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             timeout=30,
         )
 
@@ -412,33 +416,28 @@ class InternetMonitorGUI:
         if not START_SCRIPT.exists():
             messagebox.showerror("Missing file", f"Cannot find:\n{START_SCRIPT}")
             return
-        ensure = PROJECT_DIR / "ensure_environment.sh"
-        if ensure.exists():
-            try:
-                subprocess.run(
-                    ["/bin/bash", str(ensure), "--monitor"],
-                    cwd=str(PROJECT_DIR),
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                )
-            except subprocess.TimeoutExpired:
-                messagebox.showwarning(
-                    "Setup taking a while",
-                    "First-time setup is still running.\nPlease wait a moment and try Start again.",
-                )
-                return
+        if self._start_in_progress:
+            return
+        self._start_in_progress = True
+        self.start_btn.configure(state="disabled")
+        self.status_detail.configure(text="Starting monitor…")
+        threading.Thread(target=self._start_monitoring_worker, daemon=True).start()
+
+    def _start_monitoring_worker(self) -> None:
+        error: str | None = None
         try:
             result = self._run_script(START_SCRIPT, "start")
+            if result.returncode != 0 and not monitor_is_running():
+                error = "Something went wrong starting the monitor."
         except subprocess.TimeoutExpired:
-            messagebox.showerror("Timeout", "Starting the monitor took too long.")
-            return
-        if result.returncode != 0 and not monitor_is_running():
-            messagebox.showerror(
-                "Could not start",
-                "Something went wrong starting the monitor.\n\n"
-                + (result.stderr or result.stdout or "Unknown error"),
-            )
+            error = "Starting the monitor took too long."
+        self.root.after(0, lambda: self._start_monitoring_done(error))
+
+    def _start_monitoring_done(self, error: str | None) -> None:
+        self._start_in_progress = False
+        if error:
+            messagebox.showerror("Could not start", error)
+            self._refresh_all()
             return
         self._append_feed("▶️  You clicked Start — monitor is launching…")
         self._refresh_all()
