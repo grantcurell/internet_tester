@@ -550,15 +550,17 @@ class InternetMonitorGUI:
 
     def _on_close(self) -> None:
         if monitor_is_running():
-            if messagebox.askyesno(
-                "Keep monitoring?",
-                "Monitoring is still running in the background.\n\n"
-                "Click Yes to close this window (monitoring continues).\n"
-                "Click No to stay here.",
+            if not messagebox.askyesno(
+                "Stop monitoring and close?",
+                "Closing this window will stop monitoring.\n\nClose anyway?",
             ):
-                self.root.destroy()
-        else:
-            self.root.destroy()
+                return
+            try:
+                self._run_script(START_SCRIPT, "stop")
+            except subprocess.TimeoutExpired:
+                pass
+            self._append_feed("⏹️  Monitoring stopped (app closed).")
+        self.root.destroy()
 
     def run(self) -> None:
         self.root.mainloop()
