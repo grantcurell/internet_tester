@@ -25,6 +25,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# Reuse one worker pool for the life of the monitor — creating a new pool every
+# cycle was leaking threads/stacks on macOS over long runs.
+_PROBE_POOL = ThreadPoolExecutor(max_workers=9, thread_name_prefix="probe")
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -34,6 +38,7 @@ DEFAULT_INTERVAL = 3.0  # seconds between probe cycles
 DEFAULT_PROBE_TIMEOUT = 2.0  # per-probe timeout (parallel — whole cycle ~= this)
 DEFAULT_FAILURE_THRESHOLD = 1  # one dead cycle = outage (cycles complete in ~2s)
 DEFAULT_RECOVERY_THRESHOLD = 1  # consecutive successful cycles before OUTAGE_END
+OUTAGE_ONGOING_LOG_INTERVAL = 30.0  # seconds between OUTAGE_ONGOING audit entries
 
 # Multiple independent targets — outage requires ALL probes to fail.
 PING_HOSTS = ("1.1.1.1", "8.8.8.8", "208.67.222.222")  # Cloudflare, Google, OpenDNS
@@ -132,13 +137,15 @@ class EventLogger:
             **fields,
         }
         self._write_line(record)
-        # Human-readable mirror on stderr for live monitoring
-        human = f"[{record['ts']}] {event}"
-        if fields:
-            extras = ", ".join(f"{k}={v}" for k, v in fields.items() if k != "probes")
-            if extras:
-                human += f" | {extras}"
-        print(human, file=sys.stderr, flush=True)
+        # Avoid mirroring every OUTAGE_ONGOING line to stderr — during long outages
+        # that duplicates huge JSON blobs through the shell redirect and balloons RAM.
+        if event != "OUTAGE_ONGOING":
+            human = f"[{record['ts']}] {event}"
+            if fields:
+                extras = ", ".join(f"{k}={v}" for k, v in fields.items() if k != "probes")
+                if extras:
+                    human += f" | {extras}"
+            print(human, file=sys.stderr, flush=True)
 
     def write_meta(self, data: dict[str, Any]) -> None:
         payload = json.dumps(data, indent=2) + "\n"
@@ -157,8 +164,8 @@ class EventLogger:
 def _run(cmd: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         cmd,
-        capture_output=True,
-        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         timeout=timeout,
     )
 
@@ -176,8 +183,7 @@ def probe_ping(host: str, timeout: float) -> ProbeResult:
         elapsed_ms = (time.perf_counter() - start) * 1000
         if result.returncode == 0:
             return ProbeResult(name, True, "reply received", round(elapsed_ms, 2))
-        detail = (result.stderr or result.stdout or "no reply").strip().replace("\n", " ")[:200]
-        return ProbeResult(name, False, detail, round(elapsed_ms, 2))
+        return ProbeResult(name, False, "no reply", round(elapsed_ms, 2))
     except subprocess.TimeoutExpired:
         return ProbeResult(name, False, "timeout", round((time.perf_counter() - start) * 1000, 2))
     except Exception as exc:  # noqa: BLE001 — log probe failures, never crash monitor
@@ -224,23 +230,23 @@ def probe_http(url: str, timeout: float) -> ProbeResult:
 def run_probe_cycle(timeout: float) -> CycleResult:
     """Run all probes in parallel so a dead network completes in ~timeout seconds."""
     ts = datetime.now().astimezone()
-    jobs: list[tuple[str, Any]] = []
+    jobs: list[tuple[str, Any, Any]] = []
 
-    with ThreadPoolExecutor(max_workers=9) as pool:
-        for host in PING_HOSTS:
-            jobs.append(("ping", host, pool.submit(probe_ping, host, timeout)))
-        for host in DNS_HOSTS:
-            jobs.append(("dns", host, pool.submit(probe_dns, host, timeout)))
-        for url in HTTP_URLS:
-            jobs.append(("http", url, pool.submit(probe_http, url, timeout)))
+    pool = _PROBE_POOL
+    for host in PING_HOSTS:
+        jobs.append(("ping", host, pool.submit(probe_ping, host, timeout)))
+    for host in DNS_HOSTS:
+        jobs.append(("dns", host, pool.submit(probe_dns, host, timeout)))
+    for url in HTTP_URLS:
+        jobs.append(("http", url, pool.submit(probe_http, url, timeout)))
 
-        probes: list[ProbeResult] = []
-        for kind, target, future in jobs:
-            try:
-                probes.append(future.result(timeout=timeout + 1))
-            except Exception as exc:  # noqa: BLE001
-                label = f"{kind}:{target}"
-                probes.append(ProbeResult(label, False, f"error: {exc}"))
+    probes: list[ProbeResult] = []
+    for kind, target, future in jobs:
+        try:
+            probes.append(future.result(timeout=timeout + 1))
+        except Exception as exc:  # noqa: BLE001
+            label = f"{kind}:{target}"
+            probes.append(ProbeResult(label, False, f"error: {exc}"))
 
     return CycleResult(timestamp=ts, probes=probes)
 
@@ -318,6 +324,7 @@ class InternetMonitor:
         self.outage_start_cycle: CycleResult | None = None
         self.cycle_count = 0
         self.running = True
+        self._last_ongoing_log_at: float | None = None
 
     def handle_signal(self, signum: int, _frame: Any) -> None:
         self.logger.log("MONITOR_STOP", signal=signum, reason="signal received")
@@ -340,6 +347,7 @@ class InternetMonitor:
         self.in_outage = True
         self.outage_start = cycle.timestamp
         self.outage_start_cycle = cycle
+        self._last_ongoing_log_at = time.time()
         self.logger.log(
             "OUTAGE_START",
             outage_start_ts=cycle.timestamp.isoformat(timespec="milliseconds"),
@@ -367,6 +375,7 @@ class InternetMonitor:
         self.in_outage = False
         self.outage_start = None
         self.outage_start_cycle = None
+        self._last_ongoing_log_at = None
         show_outage_notification(f"Internet restored after {duration_s}s outage")
         play_alert_sound(repeat=1)
 
@@ -412,13 +421,17 @@ class InternetMonitor:
                 self.consecutive_successes = 0
                 self.consecutive_failures += 1
                 if self.in_outage:
-                    # Log ongoing outage every cycle for a complete audit trail
-                    self.logger.log(
-                        "OUTAGE_ONGOING",
-                        failed_tests=cycle.failed_probe_names(),
-                        consecutive_failures=self.consecutive_failures,
-                        probes=cycle.summary()["probes"],
-                    )
+                    now = time.time()
+                    if (
+                        self._last_ongoing_log_at is None
+                        or now - self._last_ongoing_log_at >= OUTAGE_ONGOING_LOG_INTERVAL
+                    ):
+                        self._last_ongoing_log_at = now
+                        self.logger.log(
+                            "OUTAGE_ONGOING",
+                            failed_tests=cycle.failed_probe_names(),
+                            consecutive_failures=self.consecutive_failures,
+                        )
                 else:
                     self.logger.log(
                         "PROBE_FAILURE",

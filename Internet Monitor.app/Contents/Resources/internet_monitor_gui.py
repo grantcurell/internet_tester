@@ -16,8 +16,8 @@ PROJECT_DIR = Path(__file__).resolve().parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
-from internet_monitor import DEFAULT_LOG_DIR, run_probe_cycle  # noqa: E402
-from read_outages import collect_events, format_report, format_report_plain, parse_log  # noqa: E402
+from internet_monitor import DEFAULT_LOG_DIR  # noqa: E402
+from read_outages import collect_events, format_report, format_report_plain  # noqa: E402
 
 LOG_DIR = DEFAULT_LOG_DIR
 MASTER_LOG = LOG_DIR / "internet_monitor.log"
@@ -27,6 +27,8 @@ START_SCRIPT = PROJECT_DIR / "start_monitor.sh"
 INSTALL_SCRIPT = PROJECT_DIR / "install_launch_agent.sh"
 LAUNCH_AGENT = Path.home() / "Library/LaunchAgents/com.grantcurell.internet-monitor.plist"
 LABEL = "com.grantcurell.internet-monitor"
+MAX_FEED_LINES = 200
+MAX_SEEN_EVENTS = 500
 
 # Colors
 COLOR_OK_BG = "#d4edda"
@@ -128,6 +130,7 @@ class InternetMonitorGUI:
 
         self._log_offset = 0
         self._seen_events: set[str] = set()
+        self._outage_count_cache = 0
         self._start_in_progress = False
         self._building_ui()
         self._refresh_all()
@@ -339,12 +342,14 @@ class InternetMonitorGUI:
     def _append_feed(self, line: str) -> None:
         self.feed.configure(state="normal")
         self.feed.insert("1.0", line + "\n")
+        # Prevent the text widget from growing without bound.
+        line_count = int(self.feed.index("end-1c").split(".")[0])
+        if line_count > MAX_FEED_LINES:
+            self.feed.delete(f"{MAX_FEED_LINES + 1}.0", "end")
         self.feed.configure(state="disabled")
 
     def _outage_count(self) -> int:
-        if not LOG_DIR.exists():
-            return 0
-        return sum(1 for ev in collect_events(LOG_DIR) if ev.get("event") == "OUTAGE_START")
+        return self._outage_count_cache
 
     def _refresh_status_display(self) -> None:
         running = monitor_is_running()
@@ -385,6 +390,8 @@ class InternetMonitorGUI:
             size = MASTER_LOG.stat().st_size
             if size < self._log_offset:
                 self._log_offset = 0
+                self._outage_count_cache = 0
+                self._seen_events.clear()
             with open(MASTER_LOG, encoding="utf-8") as fh:
                 fh.seek(self._log_offset)
                 new_data = fh.read()
@@ -393,11 +400,16 @@ class InternetMonitorGUI:
             return
 
         for line in new_data.splitlines():
+            if '"event": "OUTAGE_START"' in line:
+                self._outage_count_cache += 1
             if line in self._seen_events:
                 continue
             plain = plain_event_line(line)
             if plain:
                 self._seen_events.add(line)
+                if len(self._seen_events) > MAX_SEEN_EVENTS:
+                    # Drop arbitrary oldest entries — order doesn't matter for dedupe.
+                    self._seen_events.pop()
                 self._append_feed(plain)
 
     def _refresh_all(self) -> None:

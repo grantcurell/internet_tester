@@ -136,7 +136,7 @@ case "${1:-start}" in
     (
       while true; do
         runner_log "Launching internet_monitor.py"
-        caffeinate -i "$PYTHON" "$MONITOR" "$@" >> "$RUN_LOG" 2>&1 &
+        caffeinate -i "$PYTHON" "$MONITOR" "$@" >> "$RUN_LOG" 2>/dev/null &
         child=$!
         echo "$child" > "$PID_FILE"
         wait "$child" || true
